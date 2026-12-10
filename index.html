@@ -4545,7 +4545,7 @@ function qpRender(){const p=QP.p,hv=hasVar(p),hc=hasColors(p),sz=pSizes(p),zOk=z
   const okCol=hc?COLORS.filter(k=>cOk(k[0])):[];if(!QP.c&&okCol.length===1)QP.c=okCol[0][0];
   let h='';
   if(sz.length>1||(sz.length===1&&okSz.length!==1))h+=`<div class="qp-l">Talla</div><div class="sizes" role="group" aria-label="Talla">${sz.map(z=>{const off=!zOk(z);return `<button type="button" data-s="${esc(z)}" class="${z===QP.z?'on':''}${off?' off':''}"${off?' disabled':''}>${esc(z)}</button>`}).join('')}</div>`;
-  if(hc&&okCol.length!==1||(hc&&okCol.length===1&&false))h+=`<div class="qp-l">Color${QP.c?': <b>'+esc(QP.c)+'</b>':''}</div>`+swHtml('',QP.c,cOk);
+  if(hc&&okCol.length)h+=`<div class="qp-l">Color${QP.c?': <b>'+esc(QP.c)+'</b>':''}</div><div class="sw" role="group" aria-label="Color">${okCol.map(k=>`<button type="button" data-col="${esc(k[0])}" title="${esc(k[0])}" aria-label="${esc(k[0])}" style="--c:${k[1]}" class="${k[0]===QP.c?'on':''}"></button>`).join('')}</div>`;
   $('qpO').innerHTML=h;
   const ok=qpDone(),need=[sz.length&&!QP.z&&'talla',hc&&!QP.c&&'color'].filter(Boolean);
   $('qpC').hidden=QP.intent!=='cart';$('qpW').hidden=QP.intent==='cart';
