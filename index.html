@@ -2522,6 +2522,21 @@ html:not(#z)[data-pal=jr] .ctot .r>span:last-child{flex:none;white-space:nowrap}
 /* HABUN: sin banner de fotos -> encabezado sólido; el logo grande de la esquina tiene su espacio y baja al centro al hacer scroll */
 html[data-pal=jr] header.top,html[data-pal=jr].jr-top header.top{background:var(--bg)!important;border-bottom:1px solid var(--line2)!important;backdrop-filter:none!important}
 @media(min-width:861px){html[data-pal=jr].jr-top:not(:has(body.pv)) header.top{min-height:calc(clamp(84px,7vw,108px) + 20px)!important}}
+
+/* HABUN: "Compra tranquilo" en horizontal, separado por líneas */
+html:not(#z)[data-pal=jr] .faq{display:block!important;padding:clamp(24px,3vw,40px) var(--pad) 0!important}
+html:not(#z)[data-pal=jr] .faq .jr-faqi{max-width:none!important;grid-column:auto!important;grid-row:auto!important}
+html:not(#z)[data-pal=jr] .jr-faqi>p{max-width:none}
+html:not(#z)[data-pal=jr] .jr-faqi ul{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0 0 16px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
+html:not(#z)[data-pal=jr] .jr-faqi li{padding:18px 22px}
+html:not(#z)[data-pal=jr] .jr-faqi li:first-child{padding-left:0}
+html:not(#z)[data-pal=jr] .jr-faqi li+li{border-left:1px solid var(--line2)}
+@media(max-width:760px){html:not(#z)[data-pal=jr] .jr-faqi ul{grid-template-columns:1fr}html:not(#z)[data-pal=jr] .jr-faqi li{padding:14px 0}html:not(#z)[data-pal=jr] .jr-faqi li+li{border-left:0;border-top:1px solid var(--line2)}}
+/* HABUN: pie de página con menos espacio en blanco */
+html[data-pal=jr] footer{padding:clamp(22px,2.6vw,34px) var(--pad) 16px!important}
+html[data-pal=jr] .jr-fcols{gap:20px 30px}
+html[data-pal=jr] .jr-fcols h4{margin:0 0 10px}
+html[data-pal=jr] .jr-fbot{margin-top:clamp(18px,2vw,26px)!important;padding-top:clamp(16px,2vw,24px)!important}
 </style>
 </head>
 <body>
@@ -2724,7 +2739,7 @@ const DEMO_DATA=[
   ['Reloj digital casual',89000,W,'Cronómetro y luz.',false]]),
 ];
 
-function prodMsg(p,size,color,code,q){return `Hola ${CFG.STORE}, me interesa este producto:\n*${p.name}* (${p.category})\n${size?'Talla: '+size+'\n':''}${color?'Color: '+color+'\n':''}${q>1?'Cantidad: '+q+'\n':''}Precio: ${money(p.price)}${q>1?' c/u':''}${'\nEnvío: '+((CFG.SHIP_FREE_MINQ>0&&(q||1)>=CFG.SHIP_FREE_MINQ)?'GRATIS':money(cShip(q||1)))+((CFG.SHIP_FREE_MINQ>0&&(q||1)>=CFG.SHIP_FREE_MINQ)?'':cShip(q||1)<CFG.SHIP_FULL?' ('+CFG.SHIP_DTO+'% de descuento sobre '+money(CFG.SHIP_FULL)+')':'')}${code?'\nPedido: '+code:''}\n¿Está disponible?`}
+function prodMsg(p,size,color,code,q){return `Hola ${CFG.STORE}, me interesa este producto:\n*${p.name}* (${p.category})\n${size?'Talla: '+size+'\n':''}${color?'Color: '+color+'\n':''}${q>1?'Cantidad: '+q+'\n':''}Precio: ${money(p.price)}${q>1?' c/u':''}${code?'\nPedido: '+code:''}\n¿Está disponible?`}
 
 async function load(){
   if(DEMO)products=DEMO_DATA;
@@ -4511,7 +4526,7 @@ document.addEventListener('keydown',e=>{if(!((e.ctrlKey||e.metaKey)&&String(e.ke
    Solo lee y usa las funciones de la tienda; no cambia cómo funcionan.
    ===================================================================== */
 const JR={sort:'rec'};
-const JR_ARR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+const JR_ARR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
 const JR_BACK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
 const JR_FIL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
 function jrAnn(){const P=CFG.PAY||{},L=['Envíos gratis desde '+CFG.SHIP_FREE_MINQ+' productos','Ahorra '+CFG.SHIP_DTO+'% del envío llevando '+CFG.SHIP_MINQ+' productos','5% extra si pagas por adelantado'];if(P.cod!==false)L.push('Pago contra entrega en toda Colombia');L.push('Premiamos tu fidelidad: recibe un obsequio en tu próxima compra');
