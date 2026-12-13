@@ -2419,7 +2419,7 @@ html:not(#z) #ct{z-index:100001!important}
 #qv.on{opacity:1;transform:translate(-50%,-50%)}
 #qv[hidden],#qvBd[hidden]{display:none}
 #qv .qvx{position:absolute;right:14px;top:10px;width:38px;height:38px;border:0;background:none;color:inherit;font-size:32px;line-height:1;cursor:pointer;border-radius:50%}#qv .qvx:hover{background:var(--chip,#eee)}
-#qv .qvm{aspect-ratio:1/1;border-radius:12px;overflow:hidden;background:var(--chip,#eee)}#qv .qvm img{width:100%;height:100%;object-fit:cover;display:block}
+#qv .qvm{aspect-ratio:1/1;border-radius:12px;overflow:hidden;background:var(--chip,#eee)}#qv .qvm{background:#fff}#qv .qvm img{width:100%;height:100%;object-fit:contain;display:block}
 #qv .qvt{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}#qv .qvt button{width:58px;height:58px;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;cursor:pointer;background:var(--chip,#eee);opacity:.75}#qv .qvt button.a{border-color:var(--ink,#111);opacity:1}#qv .qvt img{width:100%;height:100%;object-fit:cover;display:block}
 #qv .qvr{display:flex;flex-direction:column;gap:14px;min-width:0}
 #qv h3{margin:0;padding-right:36px;font:500 22px/1.3 var(--fb,inherit),sans-serif}
@@ -2707,7 +2707,8 @@ const CFG={
   SUPABASE_KEY:'sb_publishable_SKmbToRhkEfv7QA-i03pJA_HqyIUuU1',
   WHATSAPP:'573004150501',            // país + número, sin + ni espacios
   STORE:'HABUN',
-  SHIP_FULL:24000,   // valor normal del envío a todo el país (COP)
+  SHIP_ON:false,    // false = la tienda NO muestra ni cobra el envío (ni en el carrito, ni en WhatsApp, ni en avisos). true = lo vuelve a mostrar con las reglas de abajo
+  SHIP_FULL:0,       // valor normal del envío (COP). Con el interruptor SHIP_ON apagado no se usa; si lo enciendes, pon aquí el valor (ej. 24000)
   SHIP_DTO:50,       // % de descuento en el envío (24.000 - 50% = 12.000), desde SHIP_MINQ productos
   SHIP_FREE_MINQ:3,  // ENVÍO GRATIS desde esta cantidad de productos (3 = combo de 3; 1 = envío gratis para todos; 0 = apagado). También es gratis si el carrito trae un producto de la categoría "Combos".
   SHIP_MINQ:2,       // cantidad mínima de productos para tener el descuento en el envío (1 = desde un producto; 2 = solo desde 2 productos)
@@ -4321,14 +4322,14 @@ $('vfS').onclick=async()=>{if(!VF.lines.length)return vfSay('Agrega al menos un 
 
 
 /* ====== RECIBO PARA IMPRESORA TÉRMICA (58 mm u 80 mm) ====== */
-const RC_DEF=()=>({n:String(CFG.STORE||'HABUN'),nit:'',a:'',t:String(CFG.WHATSAPP||'').replace(/^57/,''),m:'¡Gracias por tu compra!',w:'80'});
+const RC_DEF=()=>({n:String(CFG.STORE||'HABUN'),nit:'',a:'',t:String(CFG.WHATSAPP||'').replace(/^57/,''),m:'¡Gracias por tu compra!',w:'58'});
 let RC=null;
 const rcLocal=()=>{try{return JSON.parse(localStorage.getItem('gx_rc')||'{}')||{}}catch(e){return{}}};
 async function rcLoad(force){if(RC&&!force)return RC;let rem={};
   if(typeof sb!=='undefined'&&sb){try{const r=await sb.from('site_settings').select('value').eq('key','gx_receipt').maybeSingle();if(r.data&&r.data.value&&typeof r.data.value==='object')rem=r.data.value}catch(e){}}
-  const loc=rcLocal();RC={...RC_DEF(),...loc,...rem};if(loc.w)RC.w=loc.w;return RC}
+  const loc=rcLocal();RC={...RC_DEF(),...loc,...rem};if(loc.w)RC.w=loc.w;if(loc.mode)RC.mode=loc.mode;return RC}
 const rcPays=['Efectivo','Nequi','Bancolombia','Transferencia','Tarjeta (datáfono)'];
-function rcHtml(o,cfg){const W=cfg.w==='58'?58:80,pad=W===58?3:4,fs=W===58?11:12.5;
+function rcHtml(o,cfg){const W=cfg.w==='80'?80:58,pad=W===58?5:4,fs=W===58?11:12.5; /* 58 mm: la PT-210 imprime 48 mm útiles (58 - 2x5) */
   const it=(Array.isArray(o.items)?o.items:[]).map(l=>({q:Math.max(1,+l.qty||1),n:String(l.name||'Producto'),z:l.size||l.z||'',c:l.color||l.c||'',p:Number(l.price)||0}));
   const sum=it.reduce((t,l)=>t+l.p*l.q,0),tot=Number(o.total)||0,disc=Math.max(0,sum-tot),ship=o.checkout&&Number(o.checkout.ship)||0;
   const pay=o.payment_method||(rcPays.find(p=>String(o.customer||'').includes(p))||'');
@@ -4354,22 +4355,62 @@ ${disc>0?row('Subtotal',money(sum))+row('Descuento','-'+money(disc)):''}${ship>0
 ${row('TOTAL',money(tot+ship),'t')}
 <hr><div class="c">${esc(cfg.m||'')}</div>
 </body></html>`}
+/* ===== Impresión directa por Bluetooth (ESC/POS, Web Bluetooth) ===== */
+const RC_BTU=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','0000ae00-0000-1000-8000-00805f9b34fb','00001101-0000-1000-8000-00805f9b34fb','0000180a-0000-1000-8000-00805f9b34fb','battery_service'];
+let rcBt=null;
+function rcEnc(s){const m={'á':0xA0,'é':0x82,'í':0xA1,'ó':0xA2,'ú':0xA3,'ñ':0xA4,'Ñ':0xA5,'¿':0xA8,'¡':0xAD,'ü':0x81,'Ü':0x9A};const o=[];
+  s=String(s).replace(/[·•]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/ /g,' ');
+  for(const ch of s){if(ch.codePointAt(0)>0xFFFF)continue;if(m[ch]!==undefined){o.push(m[ch]);continue}
+    for(const x of ch.normalize('NFD').replace(/[̀-ͯ]/g,'')){const k=x.charCodeAt(0);o.push(k>=32&&k<127?k:63)}}return o}
+function rcEsc(o,cfg){const N=cfg.w==='80'?48:32,B=[0x1B,0x40,0x1B,0x74,0x00];
+  const wrap=(t,n)=>{const out=[];let l='';String(t).split(/\s+/).filter(Boolean).forEach(w=>{while(w.length>n){if(l){out.push(l);l=''}out.push(w.slice(0,n));w=w.slice(n)}
+    if((l?l.length+1:0)+w.length>n){out.push(l);l=w}else l=l?l+' '+w:w});if(l)out.push(l);return out};
+  const txt=t=>{B.push(...rcEnc(t),10)},al=n=>B.push(0x1B,0x61,n),bd=n=>B.push(0x1B,0x45,n),sz=n=>B.push(0x1D,0x21,n);
+  const money2=v=>String(money(v)).replace(/ /g,' ');
+  const row=(a,b)=>{a=String(a);b=String(b);if(a.length+b.length+1>N){wrap(a,N).forEach(txt);al(2);txt(b);al(0)}else txt(a+' '.repeat(N-a.length-b.length)+b)};
+  const ctr=t=>{al(1);wrap(t,N).forEach(txt);al(0)},hr=()=>txt('-'.repeat(N));
+  const it=(Array.isArray(o.items)?o.items:[]).map(l=>({q:Math.max(1,+l.qty||1),n:String(l.name||'Producto'),z:l.size||l.z||'',c:l.color||l.c||'',p:Number(l.price)||0}));
+  const sum=it.reduce((t,l)=>t+l.p*l.q,0),tot=Number(o.total)||0,disc=Math.max(0,sum-tot),ship=o.checkout&&Number(o.checkout.ship)||0;
+  const pay=o.payment_method||(rcPays.find(p=>String(o.customer||'').includes(p))||'');
+  const cli=String(o.customer||'').split(' · ').map(x=>x.trim()).filter(x=>x&&!/^Tienda física$/i.test(x)&&!/^3\d{9}$/.test(x.replace(/\D/g,''))&&!rcPays.includes(x)&&!/^Cód\./.test(x)).join(' - ');
+  const d=new Date(o.created_at||Date.now());let when='';try{when=d.toLocaleString('es-CO',{timeZone:'America/Bogota',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})}catch(e){when=d.toLocaleString()}
+  al(1);bd(1);sz(0x11);wrap(cfg.n,N/2|0).forEach(txt);sz(0);bd(0);al(0);
+  if(cfg.nit)ctr('NIT/CC '+cfg.nit);if(cfg.a)ctr(cfg.a);if(cfg.t)ctr('Tel. '+cfg.t);
+  hr();al(1);bd(1);txt('RECIBO DE VENTA');bd(0);al(0);
+  row('No.',o.code||'');row('Fecha',when);if(cli)row('Cliente',cli);if(pay)row('Pago',pay);hr();
+  if(!it.length)ctr('Sin productos');
+  it.forEach(l=>{wrap(l.q+' x '+l.n,N).forEach(txt);const det=[l.z&&'Talla '+l.z,l.c,l.q>1&&money2(l.p)+' c/u'].filter(Boolean).join(' - ');if(det)wrap(det,N-2).forEach(x=>txt('  '+x));al(2);txt(money2(l.p*l.q));al(0)});
+  hr();if(disc>0){row('Subtotal',money2(sum));row('Descuento','-'+money2(disc))}if(ship>0)row('Envío',money2(ship));
+  bd(1);sz(0x01);row('TOTAL',money2(tot+ship));sz(0);bd(0);hr();
+  if(cfg.m)ctr(cfg.m);B.push(10,10,10,10);return new Uint8Array(B)}
+async function rcBtConn(){if(!navigator.bluetooth)throw new Error('Este navegador no permite Bluetooth. Usa Chrome o Edge (en iPhone o iPad no funciona).');
+  if(rcBt&&rcBt.ch&&rcBt.dev.gatt.connected)return rcBt;
+  const dev=rcBt&&rcBt.dev||await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:RC_BTU});
+  const srv=await dev.gatt.connect();let ch=null;
+  for(const sv of await srv.getPrimaryServices()){try{for(const c of await sv.getCharacteristics()){if(c.properties.writeWithoutResponse||c.properties.write){ch=c;break}}}catch(e){}if(ch)break}
+  if(!ch){try{dev.gatt.disconnect()}catch(e){}throw new Error('Esta impresora no acepta impresión por Bluetooth desde el navegador. Usa la opción "Cable USB / ventana de impresión".')}
+  rcBt={dev,ch,name:dev.name||'impresora'};return rcBt}
+async function rcBtPrint(o,cfg){const c=await rcBtConn(),b=rcEsc(o,cfg),nr=!!c.ch.properties.writeWithoutResponse;
+  for(let i=0;i<b.length;i+=20){const part=b.slice(i,i+20);if(nr)await c.ch.writeValueWithoutResponse(part);else await c.ch.writeValue(part);await new Promise(r=>setTimeout(r,25))}}
+async function rcSend(o,cfg){if(cfg.mode==='bt'){try{await rcBtPrint(o,cfg);return}catch(e){rcBt=rcBt&&rcBt.dev?{dev:rcBt.dev}:null;try{say('Bluetooth: '+(e.message||e)+' Se abre la ventana de impresión normal.')}catch(_){}}}
+  await rcFrame(rcHtml(o,cfg))}
 function rcFrame(html){return new Promise(res=>{const f=document.createElement('iframe');f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';document.body.appendChild(f);
   const w=f.contentWindow,doc=w.document;doc.open();doc.write(html);doc.close();let go=0;
   const run=()=>{if(go)return;go=1;try{w.focus();w.onafterprint=()=>{setTimeout(()=>f.remove(),300)};w.print()}catch(e){}setTimeout(()=>{try{f.remove()}catch(e){}},120000);res()};
   if(doc.readyState==='complete')setTimeout(run,200);else f.onload=()=>setTimeout(run,200)})}
-async function rcPrint(o){try{const cfg=await rcLoad();await rcFrame(rcHtml(o,cfg))}catch(e){try{say('No se pudo imprimir el recibo: '+(e.message||e))}catch(_){}}}
+async function rcPrint(o){try{const cfg=await rcLoad();await rcSend(o,cfg)}catch(e){try{say('No se pudo imprimir el recibo: '+(e.message||e))}catch(_){}}}
 function rcDlg(){let d=document.getElementById('rcD');if(d)return d;d=document.createElement('dialog');d.id='rcD';d.className='vfd';
-  d.innerHTML='<div class="dh"><h2>Recibo de venta</h2><button class="btn red sm" id="rcX" type="button">Cerrar</button></div><div class="db"><p class="desc" style="margin-bottom:8px">Estos datos salen en la parte de arriba del recibo. Déjalos en blanco si no los necesitas.</p><div class="cof"><label class="w">Nombre del negocio<input id="rcN" maxlength="40"></label><label>NIT o cédula (opcional)<input id="rcNit" maxlength="20"></label><label>Teléfono<input id="rcT" maxlength="20"></label><label class="w">Dirección (opcional)<input id="rcA" maxlength="80"></label><label class="w">Mensaje al final<input id="rcM" maxlength="80"></label><label class="w">Ancho del papel de la impresora<select id="rcW"><option value="80">80 mm (la más común)</option><option value="58">58 mm (la más pequeña)</option></select></label></div><div class="coe" id="rcMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" id="rcS" type="button">Guardar</button><button class="btn ghost" id="rcP" type="button">Imprimir recibo de prueba</button></div><p class="desc" style="margin-top:12px">El ancho del papel se guarda solo en este computador (la impresora está en este equipo). El resto de los datos se comparten con todos los equipos.</p></div>';
+  d.innerHTML='<div class="dh"><h2>Recibo de venta</h2><button class="btn red sm" id="rcX" type="button">Cerrar</button></div><div class="db"><p class="desc" style="margin-bottom:8px">Estos datos salen en la parte de arriba del recibo. Déjalos en blanco si no los necesitas.</p><div class="cof"><label class="w">Nombre del negocio<input id="rcN" maxlength="40"></label><label>NIT o cédula (opcional)<input id="rcNit" maxlength="20"></label><label>Teléfono<input id="rcT" maxlength="20"></label><label class="w">Dirección (opcional)<input id="rcA" maxlength="80"></label><label class="w">Mensaje al final<input id="rcM" maxlength="80"></label><label class="w">Ancho del papel de la impresora<select id="rcW"><option value="58">58 mm (impresora portátil PT-210)</option><option value="80">80 mm (impresora de mostrador)</option></select></label><label class="w">Cómo se conecta la impresora<select id="rcMode"><option value="sys">Cable USB o instalada en el equipo (ventana de impresión)</option><option value="bt">Bluetooth directo (Chrome o Edge)</option></select></label></div><div class="coe" id="rcMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" id="rcS" type="button">Guardar</button><button class="btn ghost" id="rcB" type="button">Conectar impresora Bluetooth</button><button class="btn ghost" id="rcP" type="button">Imprimir recibo de prueba</button></div><p class="desc" style="margin-top:12px">El ancho del papel y la forma de conexión se guardan solo en este computador (la impresora está en este equipo). El resto de los datos se comparten con todos los equipos.</p></div>';
   document.body.appendChild(d);const q=i=>d.querySelector('#'+i),say2=(t,ok)=>{const m=q('rcMsg');m.textContent=t;m.className='coe'+(ok?' ok':'')};
-  const read=()=>({n:q('rcN').value.trim(),nit:q('rcNit').value.trim(),a:q('rcA').value.trim(),t:q('rcT').value.trim(),m:q('rcM').value.trim(),w:q('rcW').value});
+  const read=()=>({n:q('rcN').value.trim(),nit:q('rcNit').value.trim(),a:q('rcA').value.trim(),t:q('rcT').value.trim(),m:q('rcM').value.trim(),w:q('rcW').value,mode:q('rcMode').value==='bt'?'bt':'sys'});
   q('rcX').onclick=()=>d.close();
   q('rcS').onclick=async()=>{const v=read();if(!v.n)return say2('Escribe el nombre del negocio.');
     try{localStorage.setItem('gx_rc',JSON.stringify(v))}catch(e){}
-    const{w,...biz}=v;let er='';try{er=await cdSaveKey('gx_receipt',biz)}catch(e){er=String(e.message||e)}
+    const{w,mode,...biz}=v;let er='';try{er=await cdSaveKey('gx_receipt',biz)}catch(e){er=String(e.message||e)}
     RC={...RC_DEF(),...v};say2(er?'Guardado solo en este computador ('+er+').':'Guardado.',!er)};
-  q('rcP').onclick=async()=>{const v=read();await rcFrame(rcHtml({code:'GX-PRUEBA',created_at:new Date().toISOString(),customer:'Tienda física · Cliente de prueba',payment_method:'Efectivo',items:[{name:'Producto de prueba',size:'M',color:'Negro',price:50000,qty:2},{name:'Otro producto',price:35000,qty:1}],total:130000},v))};
-  d.__fill=c=>{q('rcN').value=c.n||'';q('rcNit').value=c.nit||'';q('rcA').value=c.a||'';q('rcT').value=c.t||'';q('rcM').value=c.m||'';q('rcW').value=c.w==='58'?'58':'80';say2('')};return d}
+  q('rcB').onclick=async()=>{try{q('rcMode').value='bt';say2('Buscando impresoras… elige la tuya en la ventana (PT-210 o similar).',1);const c=await rcBtConn();say2('Conectada: '+c.name+'. Guarda y prueba el recibo.',1)}catch(e){say2(e.message||String(e))}};
+  q('rcP').onclick=async()=>{const v=read();await rcSend({code:'GX-PRUEBA',created_at:new Date().toISOString(),customer:'Tienda física · Cliente de prueba',payment_method:'Efectivo',items:[{name:'Producto de prueba',size:'M',color:'Negro',price:50000,qty:2},{name:'Otro producto',price:35000,qty:1}],total:130000},v)};
+  d.__fill=c=>{q('rcN').value=c.n||'';q('rcNit').value=c.nit||'';q('rcA').value=c.a||'';q('rcT').value=c.t||'';q('rcM').value=c.m||'';q('rcW').value=c.w==='80'?'80':'58';q('rcMode').value=c.mode==='bt'?'bt':'sys';say2('')};return d}
 async function rcOpen(){const d=rcDlg(),c=await rcLoad(true);d.__fill(c);d.showModal()}
 
 $('tabs').onclick=e=>{const t=e.target.dataset.t;if(t)showTab(t)};
@@ -4388,11 +4429,11 @@ let PREPAY=false;
 const cTot=L=>{const t0=L.reduce((t,l)=>t+l.unit*l.it.q,0),cd=DCODE?Math.round(t0*DCODE.pct/100):0,pp=PREPAY?Math.round((t0-cd)*PP/100):0;return{n:L.reduce((t,l)=>t+l.it.q,0),sub:L.reduce((t,l)=>t+l.list*l.it.q,0),tot:t0-cd-pp,cd,pp,t0,ship:cFree(L,t0)?0:cShip(L.reduce((t,l)=>t+l.it.q,0))}};
 function cMsg(L,code){const{sub,tot,cd,pp,t0,ship}=cTot(L),nm=$('cartNm').value.trim();
   return `Hola ${CFG.STORE}, quiero hacer este pedido:\n`+L.map((l,i)=>{const q=l.it.q;
-    return `${i+1}) *${l.name}*${l.it.z?' - Talla: '+l.it.z:''}${l.it.col?' - Color: '+l.it.col:''} × ${q} = ${money(l.unit*q)}`}).join('\n')+(sub>tot?`\nSubtotal: ${money(sub)}`:'')+(sub>t0?`\nDescuento combos: -${money(sub-t0)}`:'')+(DCODE?`\nCupón ${DCODE.c}${cd?` (${DCODE.pct}%): -${money(cd)}`:' (Club)'}`:'')+(pp?`\nPago adelantado (-${PP}%): -${money(pp)}`:'')+`${ship?`\nEnvío: ${money(ship)}${ship<CFG.SHIP_FULL?' ('+CFG.SHIP_DTO+'% de descuento sobre '+money(CFG.SHIP_FULL)+')':''}`:'\nEnvío: GRATIS'}\n*Total a pagar: ${money(tot+ship)}*${code?'\nPedido: '+code:''}${nm?'\nNombre: '+nm:''}\n¿Están disponibles?`}
+    return `${i+1}) *${l.name}*${l.it.z?' - Talla: '+l.it.z:''}${l.it.col?' - Color: '+l.it.col:''} × ${q} = ${money(l.unit*q)}`}).join('\n')+(sub>tot?`\nSubtotal: ${money(sub)}`:'')+(sub>t0?`\nDescuento combos: -${money(sub-t0)}`:'')+(DCODE?`\nCupón ${DCODE.c}${cd?` (${DCODE.pct}%): -${money(cd)}`:' (Club)'}`:'')+(pp?`\nPago adelantado (-${PP}%): -${money(pp)}`:'')+`\n*Total a pagar: ${money(tot+ship)}*${code?'\nPedido: '+code:''}${nm?'\nNombre: '+nm:''}\n¿Están disponibles?`}
 const cFee=()=>Math.round((CFG.SHIP_FULL||0)*(100-(CFG.SHIP_DTO||0))/100); const cShip=n=>n>=(CFG.SHIP_MINQ||1)?cFee():(CFG.SHIP_FULL||0);
 const cFree=L=>{try{const n=(L||[]).reduce((t,l)=>t+l.it.q,0),m=CFG.SHIP_FREE_MINQ||0;return n>0&&((m>0&&n>=m)||(L||[]).some(l=>l.ps&&l.ps[0]&&slug(l.ps[0].category)==='combos'))}catch(e){return false}};
-const shipHtml=L=>{const fr=cFree(L),f=fr?0:cShip((L||[]).reduce((t,l)=>t+l.it.q,0));return '<div class="r shp'+(fr||f<CFG.SHIP_FULL?' free':'')+'"><span>Envío</span><span>'+(f<CFG.SHIP_FULL?'<s>'+money(CFG.SHIP_FULL)+'</s> ':'')+'<b>'+(fr?'GRATIS':money(f))+'</b></span></div>'};
-function shipHint(L){const n=(L||[]).reduce((t,l)=>t+l.it.q,0),m=CFG.SHIP_MINQ||1,f=CFG.SHIP_FREE_MINQ||0,d=CFG.SHIP_DTO||0,pl=k=>k+' producto'+(k>1?'s':'');
+const shipHtml=L=>{if(!CFG.SHIP_ON)return '';const fr=cFree(L),f=fr?0:cShip((L||[]).reduce((t,l)=>t+l.it.q,0));return '<div class="r shp'+(fr||f<CFG.SHIP_FULL?' free':'')+'"><span>Envío</span><span>'+(f<CFG.SHIP_FULL?'<s>'+money(CFG.SHIP_FULL)+'</s> ':'')+'<b>'+(fr?'GRATIS':money(f))+'</b></span></div>'};
+function shipHint(L){if(!CFG.SHIP_ON)return null;const n=(L||[]).reduce((t,l)=>t+l.it.q,0),m=CFG.SHIP_MINQ||1,f=CFG.SHIP_FREE_MINQ||0,d=CFG.SHIP_DTO||0,pl=k=>k+' producto'+(k>1?'s':'');
   if(!n)return null;
   if(cFree(L))return{st:3,msg:'¡Felicidades! Tu envío es GRATIS',sh:'Agregado · ¡tu envío es GRATIS!',pct:100};
   if(n>=m){const r=f>n?f-n:0;return{st:2,msg:'¡Tienes '+d+'% de descuento en el envío!'+(r?' Agrega '+pl(r)+' más y es GRATIS':''),sh:'Agregado · '+d+'% de descuento en el envío'+(r?' · +'+r+' más y es GRATIS':''),pct:f>0?Math.min(100,Math.round(n/f*100)):100}}
@@ -4440,7 +4481,7 @@ let CO={s:1,d:{},pm:'',err:''};
 const isMed=d=>/^(medellin|envigado|itagui|bello)\b/.test(String((d&&d.city)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim());
 const pmL=()=>PM.slice();
 const coL=()=>{cartRender();return cart.map(cLine).filter(Boolean)};
-const coSum=L=>{const{sub,tot,cd,pp,t0,ship}=cTot(L);return `<aside class="cos"><b>Tu pedido</b>${L.map(l=>`<div class="ci"><span class="cimg">${l.img?`<img src="${esc(l.img)}" alt="">`:''}</span><div><b>${esc(l.name)}</b><small>${l.sub}</small><small>Cant. ${l.it.q}</small></div><div class="cp"><b>${money(l.unit*l.it.q)}</b></div></div>`).join('')}${sub>t0?`<div class="r dsc"><span>Descuento combos</span><span>-${money(sub-t0)}</span></div>`:''}${cd?`<div class="r dsc"><span>Cupón ${esc(DCODE.c)} (${DCODE.pct}%)</span><span>-${money(cd)}</span></div>`:''}${pp?`<div class="r dsc"><span>Pago adelantado (−${PP}%)</span><span>-${money(pp)}</span></div>`:''}<div class="r shp${!ship||ship<CFG.SHIP_FULL?' free':''}"><span>Envío</span><span>${ship?`${ship<CFG.SHIP_FULL?`<s>${money(CFG.SHIP_FULL)}</s> `:''}<b>${money(ship)}</b>`:'<b style="color:var(--wa)">GRATIS</b>'}</span></div><div class="r tt"><span>Total</span><span>${money(tot+ship)}</span></div></aside>`};
+const coSum=L=>{const{sub,tot,cd,pp,t0,ship}=cTot(L);return `<aside class="cos"><b>Tu pedido</b>${L.map(l=>`<div class="ci"><span class="cimg">${l.img?`<img src="${esc(l.img)}" alt="">`:''}</span><div><b>${esc(l.name)}</b><small>${l.sub}</small><small>Cant. ${l.it.q}</small></div><div class="cp"><b>${money(l.unit*l.it.q)}</b></div></div>`).join('')}${sub>t0?`<div class="r dsc"><span>Descuento combos</span><span>-${money(sub-t0)}</span></div>`:''}${cd?`<div class="r dsc"><span>Cupón ${esc(DCODE.c)} (${DCODE.pct}%)</span><span>-${money(cd)}</span></div>`:''}${pp?`<div class="r dsc"><span>Pago adelantado (−${PP}%)</span><span>-${money(pp)}</span></div>`:''}${CFG.SHIP_ON?`<div class="r shp${!ship||ship<CFG.SHIP_FULL?' free':''}"><span>Envío</span><span>${ship?`${ship<CFG.SHIP_FULL?`<s>${money(CFG.SHIP_FULL)}</s> `:''}<b>${money(ship)}</b>`:'<b style="color:var(--wa)">GRATIS</b>'}</span></div>`:''}<div class="r tt"><span>Total</span><span>${money(tot+ship)}</span></div></aside>`};
 const coSteps=n=>`<div class="cst">${['Entrega','Pago','Listo'].map((t,i)=>`<span class="${i+1===n?'on':''}">${i+1}. ${t}</span>`).join('')}</div>`;
 function coR(){const L=coL(),d=CO.d,v=k=>esc(d[k]||'');
   if(CO.s===3){const m=CO.m;$('coB').innerHTML=coSteps(3)+`<div class="cok"><h3>¡Pedido recibido!</h3><div class="cd2">${esc(m.code)}</div><p>Total: <b>${money(m.tot)}</b> · ${esc(m.pay)}</p><p class="desc" style="white-space:pre-line">${esc(m.info)}</p><a class="btn grn" target="_blank" rel="noopener" href="${wa(m.msg)}">Enviar mi pedido por WhatsApp</a><button type="button" class="btn ghost sm" id="coDone">Seguir comprando</button></div>`;return}
@@ -4474,9 +4515,9 @@ $('coB').addEventListener('click',e=>{if(e.target.id==='coBk'){CO.s=1;CO.err='';
 async function coPlace(){if(CO.pm==='cod')PREPAY=false;const L=cart.map(cLine).filter(Boolean);if(!L.length)return;const{n,sub,tot,cd,pp,t0,ship}=cTot(L),d=CO.d,code=newCode(),pm=CO.pm,lab=(PM.find(m=>m[0]===pm)||[])[1]||pm;
   const ord={code,type:'checkout',customer:d.name+(DCODE?' · Cód. '+DCODE.c+' -'+DCODE.pct+'%':'')+(pp?' · Pago adelantado -5%':''),qty:n,items:oItems(L),subtotal:sub,discount:sub-tot,total:tot,payment_method:pm,checkout:{...d,free_shipping:cFree(L,t0),ship}};
   $('cartNm').value=d.name;
-  const msg=cMsg(L,code).replace(/\n¿Están disponibles\?$/,'')+`\nCelular: ${d.phone}\nEntrega: ${d.address}, ${d.city}, ${d.dept}${d.notes?'\nIndicaciones: '+d.notes:''}\nPago: ${lab}\n¿Me confirman disponibilidad y envío?`;
+  const msg=cMsg(L,code).replace(/\n¿Están disponibles\?$/,'')+`\nCelular: ${d.phone}\nEntrega: ${d.address}, ${d.city}, ${d.dept}${d.notes?'\nIndicaciones: '+d.notes:''}\nPago: ${lab}\n¿Me confirman disponibilidad?`;
   await saveOrder(ord);
-  let info={online:'No pudimos abrir la pasarela. Tu pedido quedó registrado: escríbenos y te enviamos un enlace de pago.',transfer:(PAY.transfer||'')+'\n\nEnvía el comprobante por WhatsApp para confirmar tu pedido.',cod:`Pagas ${money(tot+ship)} al recibir (incluye el envío). Te confirmamos cobertura y tiempo de entrega por WhatsApp.`,wa:'Escríbenos por WhatsApp y coordinamos el medio de pago y la entrega.'}[pm];
+  let info={online:'No pudimos abrir la pasarela. Tu pedido quedó registrado: escríbenos y te enviamos un enlace de pago.',transfer:(PAY.transfer||'')+'\n\nEnvía el comprobante por WhatsApp para confirmar tu pedido.',cod:`Pagas ${money(tot+ship)} al recibir. Te confirmamos cobertura y tiempo de entrega por WhatsApp.`,wa:'Escríbenos por WhatsApp y coordinamos el medio de pago y la entrega.'}[pm];
   if(!info){const c=(PAY.cuentas||[]).find(x=>x.id===pm);info=(c&&c.d?c.d+'\n\n':'')+'Envía el comprobante por WhatsApp para confirmar tu pedido.'}
   if(pm==='online'){try{const r=await fetch(PAY.online,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,amount:tot+ship,currency:'COP',email:d.email,name:d.name,phone:d.phone})}),j=await r.json();if(j&&j.url){DCODE=null;cart=[];cSave();cartRender();location.href=j.url;return}}catch(x){}}
   CO.m={code,tot:tot+ship,pay:lab,info,msg};CO.s=3;DCODE=null;PREPAY=false;cart=[];cSave();cartRender();coR()}
@@ -4484,9 +4525,9 @@ async function coPlace(){if(CO.pm==='cod')PREPAY=false;const L=cart.map(cLine).f
 const POL={dias:5,garantia:'1 año'};
 const wl=t=>`<a href="${wa(t)}" target="_blank" rel="noopener">WhatsApp</a>`;
 const POLS={
- env:{t:'Envíos y devoluciones',h:()=>`<h4>Envíos</h4><p>Enviamos a todo el país. Cuando envías tu pedido por WhatsApp te confirmamos la disponibilidad, el valor del envío, el tiempo estimado de entrega y los medios de pago antes de que pagues.</p><p><b>Envío GRATIS comprando 3 productos o más. Con 2 productos el envío tiene 50% de descuento. Con 1 producto se cobra el valor del envío (${money(CFG.SHIP_FULL)} en promedio, puede variar según la ciudad de destino).</b></p><h4>Cómo se confirma tu pedido</h4><p>Lo que envías por WhatsApp es una solicitud. Tu pedido queda confirmado cuando validamos que la talla y el color que elegiste están disponibles.</p><h4>Derecho de retracto</h4><p>Como la compra es a distancia, puedes retractarte dentro de los <b>5 días hábiles</b> siguientes a la entrega (Ley 1480 de 2011, art. 47). Escríbenos por ${wl('Hola, quiero ejercer mi derecho de retracto. Mi código de pedido es: ')}, devuelve el producto sin uso, con sus etiquetas y empaque, y te reintegramos el dinero por el mismo medio de pago. El costo del envío de la devolución lo asume el cliente. No aplica a productos personalizados.</p>`},
+ env:{t:'Envíos y devoluciones',h:()=>`<h4>Envíos</h4><p>Enviamos a todo el país. Cuando envías tu pedido por WhatsApp te confirmamos la disponibilidad, el tiempo estimado de entrega y los medios de pago antes de que pagues.</p><h4>Cómo se confirma tu pedido</h4><p>Lo que envías por WhatsApp es una solicitud. Tu pedido queda confirmado cuando validamos que la talla y el color que elegiste están disponibles.</p><h4>Derecho de retracto</h4><p>Como la compra es a distancia, puedes retractarte dentro de los <b>5 días hábiles</b> siguientes a la entrega (Ley 1480 de 2011, art. 47). Escríbenos por ${wl('Hola, quiero ejercer mi derecho de retracto. Mi código de pedido es: ')}, devuelve el producto sin uso, con sus etiquetas y empaque, y te reintegramos el dinero por el mismo medio de pago. El costo del envío de la devolución lo asume el cliente. No aplica a productos personalizados.</p>`},
  cam:{t:'Cambios y garantía',h:()=>`<h4>Cambios por talla o color</h4><p>Puedes cambiar tu producto dentro de los ${POL.dias} días hábiles siguientes a la entrega, siempre que esté sin uso, con etiquetas y sujeto a disponibilidad. Escríbenos por ${wl('Hola, quiero hacer un cambio. Mi código de pedido es: ')} con tu código de pedido (empieza por GX-). El envío del cambio lo asume el cliente, salvo que el producto haya llegado equivocado o con defecto.</p><h4>Garantía</h4><p>Nuestra garantía cubre los imperfectos de costura (puntadas sueltas, costuras abiertas o defectos de fabricación en las costuras). No cubre daños por mal uso, accidentes, lavado inadecuado ni desgaste normal.</p><h4>Cómo reclamar</h4><ul><li>Escríbenos por WhatsApp con tu código de pedido.</li><li>Envíanos fotos o un video del problema.</li><li>Revisamos tu caso y, si aplica, lo reparamos, lo cambiamos o te reintegramos el dinero.</li></ul><p>Esto es adicional a los derechos que tienes como consumidor según la Ley 1480 de 2011.</p>`},
- qui:{t:'Quiénes somos',h:()=>`<p><b>${esc(CFG.STORE)}</b> es una tienda colombiana de ropa para mujer y hombre, bolsos, relojes y termos, con estilo propio.</p><h4>Lo que hacemos</h4><p>Seleccionamos productos de buena calidad, con cortes cómodos y detalles que se notan, y los enviamos a todo el país.</p><h4>Lo que prometemos</h4><ul><li>Calidad garantizada: cubrimos imperfectos de costura.</li><li>Envío a toda Colombia con ${CFG.SHIP_DTO}% de descuento.</li><li>Atención directa por ${wl('Hola, quiero más información')}.</li></ul>`},
+ qui:{t:'Quiénes somos',h:()=>`<p><b>${esc(CFG.STORE)}</b> es una tienda colombiana de ropa para mujer y hombre, bolsos, relojes y termos, con estilo propio.</p><h4>Lo que hacemos</h4><p>Seleccionamos productos de buena calidad, con cortes cómodos y detalles que se notan, y los enviamos a todo el país.</p><h4>Lo que prometemos</h4><ul><li>Calidad garantizada: cubrimos imperfectos de costura.</li><li>Envío a toda Colombia.</li><li>Atención directa por ${wl('Hola, quiero más información')}.</li></ul>`},
  dat:{t:'Política de datos',h:()=>`<h4>Quién es el responsable</h4><p>${esc(CFG.STORE)} es responsable del tratamiento de tus datos personales, conforme a la Ley 1581 de 2012. Contacto: ${wl('Hola, tengo una consulta sobre mis datos personales')}.</p><h4>Qué datos usamos</h4><p>Tu nombre (opcional), el detalle de tu pedido (productos, tallas, colores y valor) y el número de WhatsApp desde el que nos escribes. Si compras con «Finalizar compra», también tu celular, correo y dirección de entrega. Los datos de tarjeta nunca pasan por esta página.</p><h4>Para qué los usamos</h4><p>Solo para gestionar tu pedido, la entrega, los cambios y la garantía, y para contactarte sobre ellos. No vendemos ni compartimos tus datos con terceros para publicidad.</p><h4>Dónde se guardan</h4><p>Los pedidos se guardan en un servicio de base de datos en la nube al que solo accede el administrador de la tienda. Tu carrito se guarda en tu propio navegador y no sale de tu dispositivo hasta que envías el pedido. Esta página no usa cookies de publicidad ni de seguimiento.</p><h4>Tus derechos</h4><p>Puedes conocer, actualizar, rectificar y pedir la eliminación de tus datos, o revocar tu autorización, escribiéndonos por WhatsApp.</p>`}};
 {const _h=POLS.env.h;POLS.env.h=()=>_h()+`<h4>Cupones y descuentos</h4><p>Los cupones son válidos por <b>un mes</b> desde la fecha en que te lo entregamos; después vencen. Cada cupón se puede usar una sola vez. El descuento del 5% por pago adelantado aplica cuando pagas antes del envío (Nequi, Bancolombia o transferencia) y no aplica en contraentrega.</p>`}
 document.querySelectorAll('[data-pol]').forEach(b=>b.onclick=()=>{const p=POLS[b.dataset.pol];$('polT').textContent=p.t;$('polB').innerHTML=p.h();$('pol').showModal()});
@@ -4671,7 +4712,7 @@ const JR={sort:'rec'};
 const JR_ARR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
 const JR_BACK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
 const JR_FIL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
-function jrAnn(){const P=CFG.PAY||{},L=['Envíos gratis desde '+CFG.SHIP_FREE_MINQ+' productos','Ahorra '+CFG.SHIP_DTO+'% del envío llevando '+CFG.SHIP_MINQ+' productos','5% extra si pagas por adelantado'];if(P.cod!==false)L.push('Pago contra entrega en toda Colombia');L.push('Premiamos tu fidelidad: recibe un obsequio en tu próxima compra');
+function jrAnn(){const P=CFG.PAY||{},L=['Envíos a toda Colombia','5% extra si pagas por adelantado'];if(P.cod!==false)L.push('Pago contra entrega en toda Colombia');L.push('Premiamos tu fidelidad: recibe un obsequio en tu próxima compra');
   const one=L.map(t=>`<span>${esc(t)}</span>`).join('').repeat(3);return `<div class="jr-mq"><div class="jr-mqt">${one}</div><div class="jr-mqt" aria-hidden="true">${one}</div></div>`}
 function jrAnnRun(){clearInterval(window.jrAnnT);(window.jrAnnTs||[]).forEach(clearInterval);window.jrAnnTs=[];
   document.querySelectorAll('.jr-sl.rot').forEach((W,j)=>{const tick=()=>{if(W.matches(':hover')||document.hidden||!W.offsetParent)return;const S=[...W.children];if(S.length<2)return;
@@ -4772,8 +4813,8 @@ $('jrFil').onclick=()=>fOpen(true);
 $('jrFil2').onclick=()=>fOpen(true);
 $('fA').addEventListener('click',()=>setTimeout(()=>jrTo(document.querySelector('.sectH')),60));
 $('jrSortS').onchange=e=>{JR.sort=e.target.value;render()};
-$('jrBigT').textContent='Envío a todo el país '+money(cFee());
-$('jrAE').textContent=`Enviamos a toda Colombia. Con ${CFG.SHIP_MINQ||2} productos el envío tiene ${CFG.SHIP_DTO}% de descuento y con ${CFG.SHIP_FREE_MINQ||3} productos es GRATIS (se aplica solo en el carrito).\nAl hacer tu pedido te confirmamos la fecha estimada por WhatsApp.`;
+$('jrBigT').textContent='Envío a todo el país';
+$('jrAE').textContent='Enviamos a toda Colombia.\nAl hacer tu pedido te confirmamos el valor y la fecha estimada de entrega por WhatsApp.';
 {const n=String(CFG.WHATSAPP||''),f=n.length===12?'+'+n.slice(0,2)+' '+n.slice(2,5)+' '+n.slice(5,8)+' '+n.slice(8):'+'+n,w=$('jrFWa');w.textContent='WhatsApp: '+f;w.href=wa(`Hola ${CFG.STORE}, quiero más información.`)}
 /* portada: efecto al bajar (la foto se desliza hacia arriba y la tarjeta se aparta) */
 {const H=$('hero'),R=document.documentElement;let tk=0;const f=()=>{tk=0;if(!H||document.body.classList.contains('pv'))return;const h=H.offsetHeight||1,p=Math.max(0,Math.min(1,scrollY/(h*.75)));R.style.setProperty('--jrpy',(p*50).toFixed(2));R.style.setProperty('--jrpc',Math.min(1,p*1.35).toFixed(3))};
