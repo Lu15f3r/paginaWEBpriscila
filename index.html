@@ -2798,7 +2798,8 @@ const gens=p=>Array.isArray(p.genders)?p.genders:[];
 const F0=()=>({t:[],g:[],c:[],r:[],s:[],d:[],z:[],p:null}),cpF=f=>({t:[...f.t],g:[...f.g],c:[...f.c],r:[...f.r],s:[...f.s],d:[...f.d],z:[...(f.z||[])],p:f.p?[...f.p]:null});const DSC=[[1,'Con descuento'],[10,'10% o más'],[20,'20% o más'],[30,'30% o más']];let FIL=F0(),FD=F0();
 const fN=f=>f.t.length+f.g.length+f.c.length+f.r.length+f.s.length+f.d.length+(f.z?f.z.length:0)+(f.p?1:0);
 const fOk=(p,f,k)=>(k==='z'||!(f.z&&f.z.length)||pSizes(p).some(z=>f.z.includes(z)&&(!hasVar(p)||vStock(p,z,null)>0)))&&(k==='t'||!f.t.length||f.t.includes(slug(p.category||'')))&&(k==='p'||!f.p||(+p.price>=f.p[0]&&+p.price<=f.p[1]))&&(k==='d'||!f.d.length||discPct(p)>=Math.min(...f.d))&&(k==='s'||!f.s.length||f.s.includes(slug(p.subcategory||'')))&&(k==='g'||!f.g.length||gens(p).some(x=>f.g.includes(x)))&&(k==='c'||!f.c.length||(hasColors(p)&&f.c.some(c=>vStock(p,null,c)>0)))&&(k==='r'||!f.r.length||f.r.some(i=>+p.price>=RNG[i][1]&&+p.price<=RNG[i][2]));
-const vp=()=>products;
+/* tienda: los productos sin stock (o desactivados) no se muestran */
+const vp=()=>products.filter(p=>isAv(p)&&!(hasVar(p)&&vars(p).length&&vars(p).every(v=>(+v.n||0)<=0)));
 const hitS=(t,q)=>{const ws=sg(t).split('-').filter(Boolean);return sg(q).split('-').filter(Boolean).every(w=>w.length>=3?ws.some(x=>x.includes(w)):ws.some(x=>x.startsWith(w)))};
 let SQ='';const fprods=()=>vp().filter(p=>fOk(p,FIL)&&(!SQ||hitS(p.name+' '+p.category+' '+(p.subcategory||'')+' '+(p.material||''),SQ)));
 const fBtn=()=>{const n=fN(FIL),b=$('fFab');b.setAttribute('aria-label','Abrir filtros'+(n?' ('+n+' activos)':''));b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg><span>Filtrar</span><b class="fn"${n?'':' hidden'}>${n}</b><span class="fx" role="button" aria-label="Quitar filtros" title="Quitar filtros"${n?'':' hidden'}>✕</span>`};
@@ -2832,7 +2833,7 @@ $('catalogo').addEventListener('click',e=>{if(e.target.closest('[data-fclr]')){F
 document.addEventListener('keydown',e=>{if(e.key==='Escape')fOpen(false)});
 let activeCat=null;
 function render(){
-  const groups={},canon={},allc={};products.forEach(p=>{allc[slug(p.category||'')]??=p.category});const allCats=Object.values(allc).filter(Boolean);fprods().forEach(p=>{const k=slug(p.category||'');canon[k]??=p.category;(groups[canon[k]]??=[]).push(p)});
+  const groups={},canon={},allc={};vp().forEach(p=>{allc[slug(p.category||'')]??=p.category});const allCats=Object.values(allc).filter(Boolean);fprods().forEach(p=>{const k=slug(p.category||'');canon[k]??=p.category;(groups[canon[k]]??=[]).push(p)});
   const rank=c=>{const i=CFG.CAT_ORDER.indexOf(slug(c));return i<0?99:i};
   const cats=Object.keys(groups).sort((a,b)=>rank(a)-rank(b));
   if(activeCat&&activeCat!=='combos'&&!allCats.some(c=>slug(c)===activeCat))activeCat=null;
@@ -3179,7 +3180,7 @@ function lbOpen(id,intent){const p=products.find(x=>String(x.id)===String(id));i
 /* la ficha del producto es una página completa (no una ventana encima) */
 let PV_Y=0;
 const pSlug=q=>{const b=slug(q.name||'producto').replace(/-/g,'')||('p'+q.id);const d=products.filter(x=>(slug(x.name||'producto').replace(/-/g,'')||('p'+x.id))===b);return d.length>1?b+d.findIndex(x=>String(x.id)===String(q.id))+1:b};
-const pByHash=()=>{const h=decodeURIComponent((location.hash||'').slice(1)).toLowerCase();return h?products.find(x=>pSlug(x)===h):null};
+const pByHash=()=>{const h=decodeURIComponent((location.hash||'').slice(1)).toLowerCase();return h?vp().find(x=>pSlug(x)===h):null};
 let PV_NOPUSH=false;
 function pvOpen(){const lb=$('lb'),u='#'+(lbP?pSlug(lbP):'');if(!lb.open){PV_Y=scrollY;lb.show();document.body.classList.add('pv');if(!PV_NOPUSH){try{history.pushState({pv:1},'',u)}catch(_){}}else{try{history.replaceState({pv:0},'',u)}catch(_){}}}else{try{history.replaceState(history.state,'',u)}catch(_){}}scrollTo(0,0);try{(window.dataLayer=window.dataLayer||[]).push({event:'ver_producto',producto:lbP?pSlug(lbP):'',nombre:lbP?String(lbP.name||''):''})}catch(_){}}
 function pvUrl(){try{if(pByHash())history.replaceState(history.state,'',location.pathname+location.search)}catch(_){}}
