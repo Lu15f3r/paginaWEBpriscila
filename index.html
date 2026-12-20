@@ -2756,7 +2756,7 @@ const hasVar=p=>vars(p).length>0,hasColors=p=>vars(p).some(v=>v.c);
 const pSizes=p=>[...new Set([...(p.sizes||[]),...vars(p).map(v=>v.s).filter(Boolean)])];
 const firstCol=(p,z)=>(COLORS.find(c=>vStock(p,z,c[0])>0)||[''])[0];
 const newCode=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return 'GX-'+z(d.getDate())+z(d.getMonth()+1)+z(d.getFullYear()%100)+'-'+Math.random().toString(36).slice(2,6).toUpperCase()};
-const ordItem=(p,size,color,qty)=>({id:p.id,name:p.name,category:p.category,size:size||null,color:color||null,price:Number(p.price),qty});
+const ordItem=(p,size,color,qty)=>({id:p.id,name:p.name,category:p.category,size:size||null,color:color||null,price:Number(p.price),qty,...(+p.compare_price>+p.price?{list:Number(p.compare_price)}:{})});
 async function saveOrder(o){if(DEMO||!sb)return;try{const r=await sb.from('orders').insert({...o,status:'pendiente'});
   if(r.error&&(o.checkout||o.payment_method)){const{checkout:c,payment_method:pm,...b}=o;b.customer=[o.customer,c&&c.phone,c&&[c.address,c.city,c.dept].filter(Boolean).join(', '),pm&&'Pago: '+pm].filter(Boolean).join(' · ');await sb.from('orders').insert({...b,status:'pendiente'})}}catch(e){}}
 const U=['Única'],T=['S','M','L','XL'],Z=['38','39','40','41','42','43'],W=['40 mm','44 mm'];
@@ -4305,7 +4305,7 @@ $('vfS').onclick=async()=>{if(!VF.lines.length)return vfSay('Agrega al menos un 
   const b=$('vfS');b.disabled=true;vfSay('');
   const code=newCode(),L=VF.lines,sub=L.reduce((t,l)=>t+Number(l.p.price)*l.q,0),tot=L.reduce((t,l)=>t+l.pr*l.q,0),name=$('vfN').value.trim(),pay=$('vfPay').value,ph=$('vfT').value.replace(/\D/g,'').slice(-10);
   if(ph&&!/^3\d{9}$/.test(ph)){b.disabled=false;return vfSay('El celular debe tener 10 dígitos y empezar por 3 (ej. 3001234567).')}
-  const base={code,type:'fisica',customer:'Tienda física'+(name?' · '+name:'')+(ph?' · '+ph:''),qty:L.reduce((t,l)=>t+l.q,0),items:L.map(l=>({...ordItem(l.p,l.z,l.c,l.q),price:l.pr})),subtotal:sub,discount:Math.max(0,sub-tot),total:tot,status:'pendiente'};
+  const base={code,type:'fisica',customer:'Tienda física'+(name?' · '+name:'')+(ph?' · '+ph:''),qty:L.reduce((t,l)=>t+l.q,0),items:L.map(l=>({...ordItem(l.p,l.z,l.c,l.q),price:l.pr,...(Math.max(Number(l.p.price),Number(l.p.compare_price)||0)>l.pr?{list:Math.max(Number(l.p.price),Number(l.p.compare_price)||0)}:{})})),subtotal:sub,discount:Math.max(0,sub-tot),total:tot,status:'pendiente'};
   let r=await sb.from('orders').insert({...base,payment_method:pay});
   if(r.error){const c2={...base,customer:base.customer+' · '+pay};r=await sb.from('orders').insert(c2);
     if(r.error){r=await sb.from('orders').insert({...c2,type:'producto'})}}
@@ -4323,38 +4323,43 @@ $('vfS').onclick=async()=>{if(!VF.lines.length)return vfSay('Agrega al menos un 
 
 
 /* ====== RECIBO PARA IMPRESORA TÉRMICA (58 mm u 80 mm) ====== */
-const RC_DEF=()=>({n:String(CFG.STORE||'HABUN'),nit:'',a:'',t:String(CFG.WHATSAPP||'').replace(/^57/,''),m:'¡Gracias por tu compra!',w:'58'});
+const RC_DEF=()=>({n:String(CFG.STORE||'HABUN'),nit:'',a:'',t:String(CFG.WHATSAPP||'').replace(/^57/,''),m:'¡Gracias por tu compra!',web:'www.habun.online',w:'58'});
 let RC=null;
 const rcLocal=()=>{try{return JSON.parse(localStorage.getItem('gx_rc')||'{}')||{}}catch(e){return{}}};
 async function rcLoad(force){if(RC&&!force)return RC;let rem={};
   if(typeof sb!=='undefined'&&sb){try{const r=await sb.from('site_settings').select('value').eq('key','gx_receipt').maybeSingle();if(r.data&&r.data.value&&typeof r.data.value==='object')rem=r.data.value}catch(e){}}
   const loc=rcLocal();RC={...RC_DEF(),...loc,...rem};if(loc.w)RC.w=loc.w;if(loc.mode)RC.mode=loc.mode;return RC}
 const rcPays=['Efectivo','Nequi','Bancolombia','Transferencia','Tarjeta (datáfono)'];
+const rcNo=o=>o.seq?String(o.code||'').replace(/-[A-Z0-9]{4}$/,'')+'-'+String(o.seq).padStart(2,'0'):String(o.code||'');
+function rcIt(o){return(Array.isArray(o.items)?o.items:[]).map(l=>{const p=Number(l.price)||0,pr=(typeof products!=='undefined'&&products||[]).find(x=>String(x.id)===String(l.id));let ls=Number(l.list)||0;if(!ls&&pr&&+pr.price===p&&+pr.compare_price>p)ls=+pr.compare_price;
+  return{q:Math.max(1,+l.qty||1),n:String(l.name||'Producto'),z:l.size||l.z||'',c:l.color||l.c||'',p,l:ls>p?ls:0}})}
+function rcTot(o,it){const paid=it.reduce((t,l)=>t+l.p*l.q,0),tot=Number(o.total)||0,lineD=it.reduce((t,l)=>t+(l.l?(l.l-l.p)*l.q:0),0),extra=Math.max(0,paid-tot);return{sum:it.reduce((t,l)=>t+(l.l||l.p)*l.q,0),tot,disc:lineD+extra}}
+const rcPct=l=>Math.round((1-l.p/l.l)*100);
 function rcHtml(o,cfg){const W=cfg.w==='80'?80:58,pad=W===58?5:4,fs=W===58?11:12.5; /* 58 mm: la PT-210 imprime 48 mm útiles (58 - 2x5) */
-  const it=(Array.isArray(o.items)?o.items:[]).map(l=>({q:Math.max(1,+l.qty||1),n:String(l.name||'Producto'),z:l.size||l.z||'',c:l.color||l.c||'',p:Number(l.price)||0}));
-  const sum=it.reduce((t,l)=>t+l.p*l.q,0),tot=Number(o.total)||0,disc=Math.max(0,sum-tot),ship=o.checkout&&Number(o.checkout.ship)||0;
+  const it=rcIt(o);
+  const{sum,tot,disc}=rcTot(o,it),ship=o.checkout&&Number(o.checkout.ship)||0;
   const pay=o.payment_method||(rcPays.find(p=>String(o.customer||'').includes(p))||'');
   const cli=String(o.customer||'').split(' · ').map(x=>x.trim()).filter(x=>x&&!/^Tienda física$/i.test(x)&&!/^3\d{9}$/.test(x.replace(/\D/g,''))&&!rcPays.includes(x)&&!/^Cód\./.test(x)).join(' · ');
   const d=new Date(o.created_at||Date.now());let when='';try{when=d.toLocaleString('es-CO',{timeZone:'America/Bogota',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})}catch(e){when=d.toLocaleString()}
   const row=(a,b,cls)=>`<div class="r ${cls||''}"><span>${a}</span><span>${b}</span></div>`;
-  const lines=it.map(l=>`<div class="it"><div class="n"><b>${l.q} x</b> ${esc(l.n)}${l.z||l.c?`<br><small>${[l.z&&'Talla '+esc(l.z),l.c&&esc(l.c)].filter(Boolean).join(' · ')}${l.q>1?' · '+money(l.p)+' c/u':''}</small>`:(l.q>1?`<br><small>${money(l.p)} c/u</small>`:'')}</div><div class="p">${money(l.p*l.q)}</div></div>`).join('');
+  const lines=it.map(l=>{const det=[l.z&&'Talla '+esc(l.z),l.c&&esc(l.c),l.q>1&&money(l.p)+' c/u'].filter(Boolean).join(' · ');return `<div class="it"><div class="n">${esc(l.n)}</div><div class="q">${l.q}</div><div class="p">${money(l.p*l.q)}</div></div>${det?`<div class="dsc">${det}</div>`:''}${l.l?`<div class="dsc">Antes ${money(l.l)} (-${rcPct(l)}%)</div>`:''}`}).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><title>Recibo ${esc(o.code||'')}</title><style>
 @page{size:${W}mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#fff}
 body{width:${W}mm;padding:${pad}mm ${pad}mm 7mm;font:${fs}px/1.32 "Courier New",Courier,monospace;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .c{text-align:center}.b{font-weight:700}.big{font-size:1.35em;font-weight:700;letter-spacing:.02em}small{font-size:.86em}
 hr{border:0;border-top:1px dashed #000;margin:6px 0}
 .r{display:flex;justify-content:space-between;gap:8px}.r span:last-child{text-align:right;white-space:nowrap}
-.it{display:flex;justify-content:space-between;gap:8px;margin:3px 0}.it .n{flex:1;min-width:0;word-break:break-word}.it .p{white-space:nowrap;text-align:right}
-.t{font-size:1.25em;font-weight:700;margin-top:2px}
+.it{display:flex;justify-content:space-between;gap:6px;margin:3px 0}.it .n{flex:1;min-width:0;word-break:break-word}.it .q{width:30px;text-align:center}.it .p{white-space:nowrap;text-align:right;min-width:74px}.hd{font-weight:700;margin:0}
+.t{font-size:1.25em;font-weight:700;margin-top:2px}.dsc{font-size:.86em;margin:-1px 0 2px}
 </style></head><body>
 <div class="c big">${esc(cfg.n)}</div>
-${cfg.nit?`<div class="c">NIT/CC ${esc(cfg.nit)}</div>`:''}${cfg.a?`<div class="c">${esc(cfg.a)}</div>`:''}${cfg.t?`<div class="c">Tel. ${esc(cfg.t)}</div>`:''}
+${cfg.nit?`<div class="c">NIT/CC: ${esc(cfg.nit)}</div>`:''}${cfg.a?`<div class="c">${esc(cfg.a)}</div>`:''}${cfg.t?`<div class="c">Tel. ${esc(cfg.t)}</div>`:''}
 <hr><div class="c b">RECIBO DE VENTA</div>
-${row('No.',esc(o.code||''))}${row('Fecha',esc(when))}${cli?row('Cliente',esc(cli)):''}${pay?row('Pago',esc(pay)):''}
-<hr>${lines||'<div class="c">Sin productos</div>'}<hr>
-${disc>0?row('Subtotal',money(sum))+row('Descuento','-'+money(disc)):''}${ship>0?row('Envío',money(ship)):''}
+${row('No.',esc(rcNo(o)))}${row('Fecha',esc(when))}${cli?row('Cliente',esc(cli)):''}${pay?row('Pago',esc(pay)):''}
+<hr><div class="it hd"><div class="n">Artículo</div><div class="q">Cant</div><div class="p">Valor</div></div><hr style="margin:2px 0 4px">${lines||'<div class="c">Sin productos</div>'}<hr>
+${row('Artículos',it.reduce((t,l)=>t+l.q,0))}${disc>0?row('Subtotal',money(sum))+row('Descuento','-'+money(disc)):''}${ship>0?row('Envío',money(ship)):''}<hr style="border-top:2px solid #000;margin:4px 0">
 ${row('TOTAL',money(tot+ship),'t')}
-<hr><div class="c">${esc(cfg.m||'')}</div>
+<hr><div class="c">${esc(cfg.m||'')}</div>${cfg.web?`<div class="c" style="margin-top:3px">${esc(cfg.web)}</div>`:''}
 </body></html>`}
 /* ===== Impresión directa por Bluetooth (ESC/POS, Web Bluetooth) ===== */
 const RC_BTU=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','0000ae00-0000-1000-8000-00805f9b34fb','00001101-0000-1000-8000-00805f9b34fb','0000180a-0000-1000-8000-00805f9b34fb','battery_service'];
@@ -4370,20 +4375,24 @@ function rcEsc(o,cfg){const N=cfg.w==='80'?48:32,B=[0x1B,0x40,0x1B,0x74,0x00];
   const money2=v=>String(money(v)).replace(/ /g,' ');
   const row=(a,b)=>{a=String(a);b=String(b);if(a.length+b.length+1>N){wrap(a,N).forEach(txt);al(2);txt(b);al(0)}else txt(a+' '.repeat(N-a.length-b.length)+b)};
   const ctr=t=>{al(1);wrap(t,N).forEach(txt);al(0)},hr=()=>txt('-'.repeat(N));
-  const it=(Array.isArray(o.items)?o.items:[]).map(l=>({q:Math.max(1,+l.qty||1),n:String(l.name||'Producto'),z:l.size||l.z||'',c:l.color||l.c||'',p:Number(l.price)||0}));
-  const sum=it.reduce((t,l)=>t+l.p*l.q,0),tot=Number(o.total)||0,disc=Math.max(0,sum-tot),ship=o.checkout&&Number(o.checkout.ship)||0;
+  const it=rcIt(o);
+  const{sum,tot,disc}=rcTot(o,it),ship=o.checkout&&Number(o.checkout.ship)||0;
   const pay=o.payment_method||(rcPays.find(p=>String(o.customer||'').includes(p))||'');
   const cli=String(o.customer||'').split(' · ').map(x=>x.trim()).filter(x=>x&&!/^Tienda física$/i.test(x)&&!/^3\d{9}$/.test(x.replace(/\D/g,''))&&!rcPays.includes(x)&&!/^Cód\./.test(x)).join(' - ');
   const d=new Date(o.created_at||Date.now());let when='';try{when=d.toLocaleString('es-CO',{timeZone:'America/Bogota',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true})}catch(e){when=d.toLocaleString()}
   al(1);bd(1);sz(0x11);wrap(cfg.n,N/2|0).forEach(txt);sz(0);bd(0);al(0);
-  if(cfg.nit)ctr('NIT/CC '+cfg.nit);if(cfg.a)ctr(cfg.a);if(cfg.t)ctr('Tel. '+cfg.t);
+  if(cfg.nit)ctr('NIT/CC: '+cfg.nit);if(cfg.a)ctr(cfg.a);if(cfg.t)ctr('Tel. '+cfg.t);
   hr();al(1);bd(1);txt('RECIBO DE VENTA');bd(0);al(0);
-  row('No.',o.code||'');row('Fecha',when);if(cli)row('Cliente',cli);if(pay)row('Pago',pay);hr();
+  row('No.',rcNo(o));row('Fecha',when);if(cli)row('Cliente',cli);if(pay)row('Pago',pay);hr();
+  const nw=N-16,cell=(t,w,r)=>r?String(t).padStart(w):String(t).padEnd(w);
+  txt(cell('Articulo',nw)+cell('Cant',4,1)+cell('Valor',12,1));hr();
   if(!it.length)ctr('Sin productos');
-  it.forEach(l=>{wrap(l.q+' x '+l.n,N).forEach(txt);const det=[l.z&&'Talla '+l.z,l.c,l.q>1&&money2(l.p)+' c/u'].filter(Boolean).join(' - ');if(det)wrap(det,N-2).forEach(x=>txt('  '+x));al(2);txt(money2(l.p*l.q));al(0)});
-  hr();if(disc>0){row('Subtotal',money2(sum));row('Descuento','-'+money2(disc))}if(ship>0)row('Envío',money2(ship));
+  it.forEach(l=>{const nl=wrap(l.n,nw-1);nl.forEach((t,k)=>txt(k?t:cell(t,nw)+cell(l.q,4,1)+cell(money2(l.p*l.q),12,1)));
+    const det=[l.z&&'Talla '+l.z,l.c,l.q>1&&money2(l.p)+' c/u'].filter(Boolean).join(' - ');if(det)wrap(det,N-2).forEach(x=>txt('  '+x));
+    if(l.l)wrap('Antes '+money2(l.l)+' (-'+rcPct(l)+'%)',N-2).forEach(x=>txt('  '+x))});
+  hr();row('Artículos',it.reduce((t,l)=>t+l.q,0));if(disc>0){row('Subtotal',money2(sum));row('Descuento','-'+money2(disc))}if(ship>0)row('Envío',money2(ship));txt('='.repeat(N));
   bd(1);sz(0x01);row('TOTAL',money2(tot+ship));sz(0);bd(0);hr();
-  if(cfg.m)ctr(cfg.m);B.push(10,10,10,10);return new Uint8Array(B)}
+  if(cfg.m)ctr(cfg.m);if(cfg.web)ctr(cfg.web);B.push(10,10,10,10);return new Uint8Array(B)}
 async function rcBtConn(){if(!navigator.bluetooth)throw new Error('Este navegador no permite Bluetooth. Usa Chrome o Edge (en iPhone o iPad no funciona).');
   if(rcBt&&rcBt.ch&&rcBt.dev.gatt.connected)return rcBt;
   const dev=rcBt&&rcBt.dev||await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:RC_BTU});
@@ -4399,19 +4408,23 @@ function rcFrame(html){return new Promise(res=>{const f=document.createElement('
   const w=f.contentWindow,doc=w.document;doc.open();doc.write(html);doc.close();let go=0;
   const run=()=>{if(go)return;go=1;try{w.focus();w.onafterprint=()=>{setTimeout(()=>f.remove(),300)};w.print()}catch(e){}setTimeout(()=>{try{f.remove()}catch(e){}},120000);res()};
   if(doc.readyState==='complete')setTimeout(run,200);else f.onload=()=>setTimeout(run,200)})}
-async function rcPrint(o){try{const cfg=await rcLoad();await rcSend(o,cfg)}catch(e){try{say('No se pudo imprimir el recibo: '+(e.message||e))}catch(_){}}}
+/* N° consecutivo: posición del pedido entre los de su mismo tipo (por orden de creación) */
+async function rcSeq(o){try{if(o.seq)return o.seq;if(typeof DEMO!=='undefined'&&DEMO)return 0;if(typeof sb==='undefined'||!sb||!o.code)return 0;
+  const r=await sb.from('orders').select('id,type').eq('code',o.code).maybeSingle();if(!r.data)return 0;
+  const c=await sb.from('orders').select('id',{count:'exact',head:true}).eq('type',r.data.type).lte('id',r.data.id);return c.count||0}catch(e){return 0}}
+async function rcPrint(o){try{const cfg=await rcLoad();const q=await rcSeq(o);await rcSend(q?{...o,seq:q}:o,cfg)}catch(e){try{say('No se pudo imprimir el recibo: '+(e.message||e))}catch(_){}}}
 function rcDlg(){let d=document.getElementById('rcD');if(d)return d;d=document.createElement('dialog');d.id='rcD';d.className='vfd';
-  d.innerHTML='<div class="dh"><h2>Recibo de venta</h2><button class="btn red sm" id="rcX" type="button">Cerrar</button></div><div class="db"><p class="desc" style="margin-bottom:8px">Estos datos salen arriba en el recibo. Deja en blanco lo que no uses.</p><div class="cof"><label class="w">Nombre del negocio<input id="rcN" maxlength="40"></label><label>NIT o cédula (opcional)<input id="rcNit" maxlength="20"></label><label>Teléfono<input id="rcT" maxlength="20"></label><label class="w">Dirección (opcional)<input id="rcA" maxlength="80"></label><label class="w">Mensaje al final<input id="rcM" maxlength="80"></label><label class="w">Ancho del papel de la impresora<select id="rcW"><option value="58">58 mm (impresora portátil PT-210)</option><option value="80">80 mm (impresora de mostrador)</option></select></label><label class="w">Cómo se conecta la impresora<select id="rcMode"><option value="sys">Cable USB o instalada en el equipo (ventana de impresión)</option><option value="bt">Bluetooth directo (Chrome o Edge)</option></select></label></div><div class="coe" id="rcMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" id="rcS" type="button">Guardar</button><button class="btn ghost" id="rcB" type="button">Conectar impresora Bluetooth</button><button class="btn ghost" id="rcP" type="button">Imprimir recibo de prueba</button></div><p class="desc" style="margin-top:12px">El ancho del papel y la conexión se guardan solo en este computador. Lo demás se comparte con todos.</p></div>';
+  d.innerHTML='<div class="dh"><h2>Recibo de venta</h2><button class="btn red sm" id="rcX" type="button">Cerrar</button></div><div class="db"><p class="desc" style="margin-bottom:8px">Estos datos salen arriba en el recibo. Deja en blanco lo que no uses.</p><div class="cof"><label class="w">Nombre del negocio<input id="rcN" maxlength="40"></label><label>NIT o cédula (opcional)<input id="rcNit" maxlength="20"></label><label>Teléfono<input id="rcT" maxlength="20"></label><label class="w">Dirección (opcional)<input id="rcA" maxlength="80"></label><label class="w">Mensaje al final<input id="rcM" maxlength="80"></label><label class="w">Página web (sale al final)<input id="rcWeb" maxlength="40"></label><label class="w">Ancho del papel de la impresora<select id="rcW"><option value="58">58 mm (impresora portátil PT-210)</option><option value="80">80 mm (impresora de mostrador)</option></select></label><label class="w">Cómo se conecta la impresora<select id="rcMode"><option value="sys">Cable USB o instalada en el equipo (ventana de impresión)</option><option value="bt">Bluetooth directo (Chrome o Edge)</option></select></label></div><div class="coe" id="rcMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn grn" id="rcS" type="button">Guardar</button><button class="btn ghost" id="rcB" type="button">Conectar impresora Bluetooth</button><button class="btn ghost" id="rcP" type="button">Imprimir recibo de prueba</button></div><p class="desc" style="margin-top:12px">El ancho del papel y la conexión se guardan solo en este computador. Lo demás se comparte con todos.</p></div>';
   document.body.appendChild(d);const q=i=>d.querySelector('#'+i),say2=(t,ok)=>{const m=q('rcMsg');m.textContent=t;m.className='coe'+(ok?' ok':'')};
-  const read=()=>({n:q('rcN').value.trim(),nit:q('rcNit').value.trim(),a:q('rcA').value.trim(),t:q('rcT').value.trim(),m:q('rcM').value.trim(),w:q('rcW').value,mode:q('rcMode').value==='bt'?'bt':'sys'});
+  const read=()=>({n:q('rcN').value.trim(),nit:q('rcNit').value.trim(),a:q('rcA').value.trim(),t:q('rcT').value.trim(),m:q('rcM').value.trim(),web:q('rcWeb').value.trim(),w:q('rcW').value,mode:q('rcMode').value==='bt'?'bt':'sys'});
   q('rcX').onclick=()=>d.close();
   q('rcS').onclick=async()=>{const v=read();if(!v.n)return say2('Escribe el nombre del negocio.');
     try{localStorage.setItem('gx_rc',JSON.stringify(v))}catch(e){}
     const{w,mode,...biz}=v;let er='';try{er=await cdSaveKey('gx_receipt',biz)}catch(e){er=String(e.message||e)}
     RC={...RC_DEF(),...v};say2(er?'Guardado solo en este computador ('+er+').':'Guardado.',!er)};
   q('rcB').onclick=async()=>{try{q('rcMode').value='bt';say2('Elige la impresora en la ventana (PT-210).',1);const c=await rcBtConn();say2('Conectada: '+c.name+'. Guarda y haz la prueba.',1)}catch(e){say2(e.message||String(e))}};
-  q('rcP').onclick=async()=>{const v=read();await rcSend({code:'GX-PRUEBA',created_at:new Date().toISOString(),customer:'Tienda física · Cliente de prueba',payment_method:'Efectivo',items:[{name:'Producto de prueba',size:'M',color:'Negro',price:50000,qty:2},{name:'Otro producto',price:35000,qty:1}],total:130000},v)};
-  d.__fill=c=>{q('rcN').value=c.n||'';q('rcNit').value=c.nit||'';q('rcA').value=c.a||'';q('rcT').value=c.t||'';q('rcM').value=c.m||'';q('rcW').value=c.w==='80'?'80':'58';q('rcMode').value=c.mode==='bt'?'bt':'sys';say2('')};return d}
+  q('rcP').onclick=async()=>{const v=read();await rcSend({seq:1,code:'GX-PRUEBA',created_at:new Date().toISOString(),customer:'Tienda física · Cliente de prueba',payment_method:'Efectivo',items:[{name:'Producto de prueba',size:'M',color:'Negro',price:50000,qty:2},{name:'Otro producto',price:35000,qty:1}],total:130000},v)};
+  d.__fill=c=>{q('rcN').value=c.n||'';q('rcNit').value=c.nit||'';q('rcA').value=c.a||'';q('rcT').value=c.t||'';q('rcM').value=c.m||'';q('rcWeb').value=c.web??'';q('rcW').value=c.w==='80'?'80':'58';q('rcMode').value=c.mode==='bt'?'bt':'sys';say2('')};return d}
 async function rcOpen(){const d=rcDlg(),c=await rcLoad(true);d.__fill(c);d.showModal()}
 
 $('tabs').onclick=e=>{const t=e.target.dataset.t;if(t)showTab(t)};
